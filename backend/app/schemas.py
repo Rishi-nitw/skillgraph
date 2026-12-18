@@ -81,10 +81,17 @@ class JobExtractionOutput(BaseModel):
 
 
 class JobCreateRequest(BaseModel):
-    title: str = Field(..., min_length=1, max_length=200)
+    title: str = Field(default="Target Role", min_length=1, max_length=200)
     company: str = Field(default="", max_length=200)
-    description: str = Field(..., min_length=20, max_length=30000)
+    description: str = Field(default="", max_length=30000)
+    source_url: Optional[str] = Field(default=None, max_length=1000)
     is_sample: bool = False
+
+
+class JobFromUrlRequest(BaseModel):
+    url: str = Field(..., min_length=10, max_length=1000)
+    title: Optional[str] = Field(default=None, max_length=200)
+    company: Optional[str] = Field(default=None, max_length=200)
 
 
 class JobUpdateRequest(BaseModel):
