@@ -22,9 +22,8 @@ import { RoleMatcher } from './pages/RoleMatcher';
 import { CredentialPage } from './pages/CredentialPage';
 
 const Protected: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, loading } = useAuth();
-  if (loading) return <Loader label="Checking session..." />;
-  if (!user) return <Navigate to="/login" replace />;
+  const { loading } = useAuth();
+  if (loading) return <Loader label="Loading SkillGraph..." />;
   return <Layout>{children}</Layout>;
 };
 
@@ -32,7 +31,8 @@ export const App: React.FC = () => (
   <AuthProvider>
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Landing />} />
+        <Route path="/" element={<Protected><Dashboard /></Protected>} />
+        <Route path="/landing" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/c/:id" element={<CredentialPage />} />

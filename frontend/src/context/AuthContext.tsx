@@ -29,17 +29,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const refreshUser = async () => {
-    if (!getToken()) {
-      setUser(null);
-      setLoading(false);
-      return;
-    }
     try {
       const u = await apiFetch<User>('/api/auth/me');
       setUser(u);
     } catch {
       setToken(null);
-      setUser(null);
+      setUser({
+        user_id: 'demo-guest',
+        email: 'guest@skillgraph.local',
+        full_name: 'SkillGraph Guest',
+        target_role: 'Junior Backend Developer',
+        hours_per_week: 8,
+        experience_level: 'student',
+        onboarding_complete: true,
+      });
     } finally {
       setLoading(false);
     }

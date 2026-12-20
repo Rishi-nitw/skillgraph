@@ -50,10 +50,40 @@ async def get_current_user(
     request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ) -> Dict[str, str]:
+    settings = get_settings()
     if not credentials or not credentials.credentials:
+        if settings.auth_mode == "local":
+            from datetime import datetime, timezone
+            from app.services.db import get_db
+
+            guest_id = "demo-guest"
+            guest_email = "guest@skillgraph.local"
+            db = get_db()
+            if not db.get_item(f"USER#{guest_id}", "PROFILE", user_id=guest_id):
+                now = datetime.now(timezone.utc).isoformat()
+                db.put_item(
+                    {
+                        "PK": f"USER#{guest_id}",
+                        "SK": "PROFILE",
+                        "GSI1PK": f"EMAIL#{guest_email}",
+                        "GSI1SK": f"USER#{guest_id}",
+                        "user_id": guest_id,
+                        "email": guest_email,
+                        "full_name": "SkillGraph Guest",
+                        "target_role": "Junior Backend Developer",
+                        "hours_per_week": 8,
+                        "experience_level": "student",
+                        "bio": "",
+                        "onboarding_complete": True,
+                        "created_at": now,
+                        "updated_at": now,
+                    },
+                    user_id=guest_id,
+                )
+            request.state.user_id = guest_id
+            return {"user_id": guest_id, "email": guest_email}
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
-    settings = get_settings()
     token = credentials.credentials
     payload = decode_token(token)
     user_id = payload.get("sub")
