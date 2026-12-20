@@ -22,6 +22,7 @@ const NAV_ITEMS = [
   { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
   { to: '/resume', label: 'Resume', icon: FileText },
   { to: '/jobs', label: 'Job Analysis', icon: Briefcase },
+  { to: '/matcher', label: 'Role Matcher', icon: Briefcase },
   { to: '/gap-analysis', label: 'Gap Analysis', icon: Activity },
   { to: '/skillgraph', label: 'SkillGraph', icon: GitBranch },
   { to: '/roadmap', label: 'Roadmap', icon: Compass },

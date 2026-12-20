@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.security import get_current_user
 from app.services.db import get_db
-from app.services.gap_engine import compute_gap_analysis
+from app.services.gap_engine import compute_gap_analysis, compute_skill_roi
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
 
@@ -63,3 +63,19 @@ def get_analysis_skills(analysis_id: str, current_user: dict = Depends(get_curre
     if not item:
         raise HTTPException(status_code=404, detail="Analysis not found.")
     return {"analysis_id": analysis_id, "skills": item.get("skills", [])}
+
+
+@router.get("/{analysis_id}/roi")
+def get_analysis_roi(analysis_id: str, current_user: dict = Depends(get_current_user)):
+    uid = current_user["user_id"]
+    item = get_db().get_item(f"USER#{uid}", f"ANALYSIS#{analysis_id}", user_id=uid)
+    if not item:
+        raise HTTPException(status_code=404, detail="Analysis not found.")
+    roi = compute_skill_roi(item.get("skills", []), item.get("total_weighted_possible"))
+    current_score = float(item.get("readiness_score", 0.0))
+    return {
+        "analysis_id": analysis_id,
+        "current_score": current_score,
+        "max_possible_if_all_verified": 100.0,
+        "roi": roi,
+    }

@@ -34,3 +34,14 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
   }
   return res.json();
 }
+
+export const fetchAnalysisRoi = (analysisId: string) =>
+  apiFetch<any>(`/api/analysis/${analysisId}/roi`);
+
+export const fetchRoleMatcher = () => apiFetch<any>('/api/matcher/rank');
+
+export const createCredential = () =>
+  apiFetch<any>('/api/credential/create', { method: 'POST' });
+
+export const fetchPublicCredential = (credentialId: string) =>
+  apiFetch<any>(`/api/credential/public/${credentialId}`);

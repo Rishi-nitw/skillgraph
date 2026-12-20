@@ -1,16 +1,32 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { apiFetch } from '../api';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { apiFetch, fetchAnalysisRoi } from '../api';
+import { SkillRoiResponse } from '../types';
 import { Badge, Button, Card, EmptyState, Loader } from '../components/ui';
 
 export const GapAnalysis: React.FC = () => {
   const [analyses, setAnalyses] = useState<any[]>([]);
+  const [roiData, setRoiData] = useState<SkillRoiResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiFetch<any[]>('/api/analysis')
-      .then(setAnalyses)
-      .finally(() => setLoading(false));
+    (async () => {
+      try {
+        const list = await apiFetch<any[]>('/api/analysis');
+        setAnalyses(list);
+        if (list.length > 0) {
+          try {
+            const roi = await fetchAnalysisRoi(list[0].id);
+            setRoiData(roi);
+          } catch {
+            // ROI optional if missing
+          }
+        }
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, []);
 
   if (loading) return <Loader label="Loading gap analysis..." />;
@@ -33,6 +49,9 @@ export const GapAnalysis: React.FC = () => {
   const tone = (s: string) =>
     s === 'strong' ? 'green' : s === 'partial' || s === 'needs_verification' ? 'amber' : s === 'optional' ? 'slate' : 'red';
 
+  const actionableRoi = (roiData?.roi || []).filter((r) => r.delta_verified > 0);
+  const top3 = actionableRoi.slice(0, 3);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -52,6 +71,42 @@ export const GapAnalysis: React.FC = () => {
         <p className="font-mono text-sm mt-1">{current.formula}</p>
         <p className="text-xs text-slate-400 mt-2">{current.disclaimer}</p>
       </Card>
+
+      {top3.length > 0 && (
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold text-slate-900">Biggest Wins (Skill ROI)</h2>
+              <p className="text-xs text-slate-500">
+                Ranked by readiness points gained per estimated study hour if upgraded to Verified (1.0× evidence multiplier).
+              </p>
+            </div>
+            <Badge tone="indigo">Max possible: {roiData?.max_possible_if_all_verified ?? 100}%</Badge>
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {top3.map((r) => (
+              <div key={r.skill} className="p-3 rounded-xl bg-indigo-50 border border-indigo-100">
+                <p className="text-xs font-semibold text-indigo-600">#{r.rank} ROI</p>
+                <p className="font-semibold text-slate-900 mt-0.5">
+                  Learn {r.skill}: +{r.delta_verified.toFixed(1)} pts
+                </p>
+                <p className="text-xs text-slate-600">in ~{r.est_hours} hours ({r.points_per_hour.toFixed(2)} pts/hr)</p>
+              </div>
+            ))}
+          </div>
+          <div className="h-56">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={actionableRoi.slice(0, 8)} layout="vertical" margin={{ left: 20 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis type="number" unit=" pts/hr" />
+                <YAxis type="category" dataKey="skill" width={100} tick={{ fontSize: 12 }} />
+                <Tooltip />
+                <Bar dataKey="points_per_hour" fill="#4f46e5" radius={[0, 6, 6, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      )}
 
       <Card className="overflow-x-auto p-0">
         <table className="w-full text-sm">

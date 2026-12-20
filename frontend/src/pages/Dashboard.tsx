@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { apiFetch } from '../api';
+import { apiFetch, createCredential } from '../api';
 import { Badge, Button, Card, EmptyState, Loader, Stat, Toast } from '../components/ui';
 
 export const Dashboard: React.FC = () => {
   const [summary, setSummary] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [credUrl, setCredUrl] = useState<string>('');
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
   const load = async () => {
@@ -62,15 +63,51 @@ export const Dashboard: React.FC = () => {
             Target role: <span className="font-semibold text-slate-800">{summary?.target_role}</span>
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={loadSample}>
             Load Sample Data
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              try {
+                const res = await createCredential();
+                const full = `${window.location.origin}${res.public_path}`;
+                setCredUrl(full);
+                setToast({ msg: 'Shareable credential created!', type: 'success' });
+              } catch (err: any) {
+                setToast({ msg: err.message, type: 'error' });
+              }
+            }}
+          >
+            Create shareable credential
           </Button>
           <Link to="/gap-analysis">
             <Button>View Gap Formula</Button>
           </Link>
         </div>
       </div>
+
+      {credUrl && (
+        <Card className="bg-emerald-50 border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div>
+            <p className="font-semibold text-emerald-900">Your shareable credential is ready</p>
+            <a href={credUrl} target="_blank" rel="noreferrer" className="text-emerald-700 underline text-xs break-all">
+              {credUrl}
+            </a>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              navigator.clipboard?.writeText(credUrl);
+              setToast({ msg: 'Link copied to clipboard!', type: 'success' });
+            }}
+          >
+            Copy link
+          </Button>
+        </Card>
+      )}
 
       {!summary?.has_analysis ? (
         <EmptyState

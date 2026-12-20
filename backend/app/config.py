@@ -57,7 +57,9 @@ class Settings(BaseSettings):
     bedrock_model_id: str = "amazon.nova-lite-v1:0"
     bedrock_max_tokens: int = 2048
     bedrock_daily_call_cap: int = 50
+    quiz_cross_check: bool = True
     cloudwatch_log_group: str = "/aws/lambda/skillgraph-api"
+    kms_key_id: str = ""
 
     # Cognito
     cognito_user_pool_id: str = ""
@@ -84,4 +86,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    if settings.app_env == "production" and settings.app_secret_key == "dev-only-secret-change-in-production-skillgraph-2026":
+        raise RuntimeError("APP_SECRET_KEY must be set to a strong secret when APP_ENV=production.")
+    return settings

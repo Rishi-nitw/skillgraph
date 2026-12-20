@@ -29,7 +29,13 @@ def extract_text_from_file(filename: str, content_bytes: bytes) -> str:
         return content_bytes.decode("utf-8", errors="ignore").strip()
 
     if ext == ".pdf":
-        import fitz  # PyMuPDF
+        try:
+            import fitz  # PyMuPDF
+        except ImportError:
+            raise HTTPException(
+                status_code=400,
+                detail="PDF parsing is unavailable in this deployment runtime. Please upload a DOCX or TXT resume instead.",
+            )
 
         doc = fitz.open(stream=content_bytes, filetype="pdf")
         try:

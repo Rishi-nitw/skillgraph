@@ -1,5 +1,6 @@
 from typing import Any, Dict, List
 import math
+from app.services.gap_engine import estimate_study_hours
 from app.services.skills import PREREQUISITE_SEED, get_skill_resources, normalize_skill
 
 
@@ -32,7 +33,7 @@ def generate_roadmap(
     for idx, s in enumerate(ordered):
         skill = normalize_skill(s["skill"])
         gap = float(s.get("gap", 1.0))
-        est_hours = max(2, int(round(max(gap, 1.0) * (4 if s.get("importance") == "must_have" else 2.5))))
+        est_hours = estimate_study_hours(gap, s.get("importance", "must_have"))
         if idx == 0 or s.get("category") in ("Language", "Data", "Engineering") and len(PREREQUISITE_SEED.get(skill, [])) == 0:
             phase = "Foundation"
         elif s.get("importance") == "must_have":

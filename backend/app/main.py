@@ -11,9 +11,11 @@ from app.routers import (
     assessments,
     auth,
     aws_proof,
+    credential,
     dashboard,
     github,
     jobs,
+    matcher,
     profile,
     projects,
     resume,
@@ -84,6 +86,8 @@ app.include_router(projects.router)
 app.include_router(github.router)
 app.include_router(assessments.router)
 app.include_router(dashboard.router)
+app.include_router(matcher.router)
+app.include_router(credential.router)
 app.include_router(aws_proof.router)
 
 # AWS Lambda handler via Mangum

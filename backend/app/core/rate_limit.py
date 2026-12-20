@@ -32,7 +32,33 @@ class RateLimiterAndBudgetGuard:
 
     def check_and_increment_daily_ai(self, user_id: str) -> None:
         settings = get_settings()
-        key = f"{user_id}:{date.today().isoformat()}"
+        today = date.today().isoformat()
+        if settings.db_mode == "aws":
+            import boto3
+            from botocore.exceptions import ClientError
+
+            ddb = boto3.client("dynamodb", region_name=settings.aws_region)
+            try:
+                ddb.update_item(
+                    TableName=settings.dynamodb_table_name,
+                    Key={"PK": {"S": f"USER#{user_id}"}, "SK": {"S": f"AIUSAGE#{today}"}},
+                    UpdateExpression="ADD call_count :inc",
+                    ConditionExpression="attribute_not_exists(call_count) OR call_count < :cap",
+                    ExpressionAttributeValues={
+                        ":inc": {"N": "1"},
+                        ":cap": {"N": str(settings.bedrock_daily_call_cap)},
+                    },
+                )
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"Daily AI call cap ({settings.bedrock_daily_call_cap}) reached.",
+                    )
+                raise
+            return
+
+        key = f"{user_id}:{today}"
         with self._lock:
             if self._daily_ai_calls[key] >= settings.bedrock_daily_call_cap:
                 raise HTTPException(

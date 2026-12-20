@@ -6,7 +6,7 @@ import time
 from typing import Any, Dict, List, Optional, Type, TypeVar
 
 import boto3
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, field_validator
 
 from app.config import get_settings
 from app.core.activity import activity_tracker
@@ -182,55 +182,102 @@ class DemoAIAdapter(AIAdapter):
 
     def generate_quiz(self, skills: List[str], count: int, user_id: str) -> List[Dict[str, Any]]:
         self._record(user_id, "GenerateQuiz")
-        target = skills or ["FastAPI", "PostgreSQL", "Docker", "REST APIs", "Testing"]
-        bank = [
-            {
-                "id": "q1",
-                "skill": target[0] if len(target) > 0 else "REST APIs",
-                "type": "mcq",
-                "prompt": "Which HTTP status code is most appropriate when a resource is successfully created via POST?",
-                "options": ["200 OK", "201 Created", "204 No Content", "400 Bad Request"],
-                "correct_answer": "201 Created",
-                "rubric": "Standard REST semantics.",
-            },
-            {
-                "id": "q2",
-                "skill": target[1] if len(target) > 1 else "PostgreSQL",
-                "type": "true_false",
-                "prompt": "True or False: Adding an index on a frequently queried foreign key column can speed up JOIN operations.",
-                "options": ["True", "False"],
-                "correct_answer": "True",
-                "rubric": "Indexes speed up lookups at the cost of write overhead.",
-            },
-            {
-                "id": "q3",
-                "skill": target[2] if len(target) > 2 else "Docker",
-                "type": "mcq",
-                "prompt": "What is the primary benefit of a multi-stage Dockerfile build?",
-                "options": ["Allows running two databases", "Produces a smaller, safer final image", "Bypasses unit tests", "Replaces Git"],
-                "correct_answer": "Produces a smaller, safer final image",
-                "rubric": "Separating build dependencies from runtime image reduces size and attack surface.",
-            },
-            {
-                "id": "q4",
-                "skill": target[3] if len(target) > 3 else "FastAPI",
-                "type": "true_false",
-                "prompt": "True or False: Pydantic validates request body types automatically before FastAPI executes the route handler.",
-                "options": ["True", "False"],
-                "correct_answer": "True",
-                "rubric": "FastAPI uses Pydantic for runtime request validation.",
-            },
-            {
-                "id": "q5",
-                "skill": target[0] if len(target) > 0 else "Testing",
-                "type": "short_answer",
-                "prompt": "Briefly explain why unit tests should avoid making real calls to external paid APIs.",
-                "options": [],
-                "correct_answer": "",
-                "rubric": "Answer should mention reliability/determinism, speed, cost, or isolation using mocks.",
-            },
-        ]
-        return bank[:count]
+        per_skill_bank: Dict[str, List[Dict[str, Any]]] = {
+            "Python": [
+                {"type": "mcq", "prompt": "Which Python data structure preserves insertion order and maps unique keys to values?", "options": ["dict", "set", "tuple", "frozenset"], "correct_answer": "dict", "rubric": "Python 3.7+ dicts preserve insertion order."},
+                {"type": "true_false", "prompt": "True or False: In Python, a list comprehension creates a new list in memory.", "options": ["True", "False"], "correct_answer": "True", "rubric": "Use generator expressions for lazy evaluation."},
+                {"type": "short_answer", "prompt": "Briefly explain the difference between a list and a tuple in Python.", "options": [], "correct_answer": "", "rubric": "Lists are mutable; tuples are immutable."},
+            ],
+            "FastAPI": [
+                {"type": "true_false", "prompt": "True or False: Pydantic validates request body types automatically before FastAPI executes the route handler.", "options": ["True", "False"], "correct_answer": "True", "rubric": "FastAPI uses Pydantic for runtime request validation."},
+                {"type": "mcq", "prompt": "Which FastAPI decorator registers an HTTP GET endpoint?", "options": ["@app.get", "@app.fetch", "@app.read", "@app.route_get"], "correct_answer": "@app.get", "rubric": "Standard FastAPI routing decorator."},
+                {"type": "mcq", "prompt": "Where does FastAPI automatically serve interactive OpenAPI (Swagger) docs by default?", "options": ["/docs", "/swagger-ui", "/api-help", "/openapi-ui"], "correct_answer": "/docs", "rubric": "FastAPI serves Swagger UI at /docs."},
+            ],
+            "REST APIs": [
+                {"type": "mcq", "prompt": "Which HTTP status code is most appropriate when a resource is successfully created via POST?", "options": ["200 OK", "201 Created", "204 No Content", "400 Bad Request"], "correct_answer": "201 Created", "rubric": "Standard REST semantics."},
+                {"type": "true_false", "prompt": "True or False: A PUT request to replace a resource is intended to be idempotent.", "options": ["True", "False"], "correct_answer": "True", "rubric": "Repeating the same PUT yields the same state."},
+                {"type": "mcq", "prompt": "Which HTTP status code indicates the client is not authenticated?", "options": ["401 Unauthorized", "403 Forbidden", "404 Not Found", "500 Server Error"], "correct_answer": "401 Unauthorized", "rubric": "401 is unauthenticated; 403 is forbidden."},
+            ],
+            "PostgreSQL": [
+                {"type": "true_false", "prompt": "True or False: Adding an index on a frequently queried foreign key column can speed up JOIN operations.", "options": ["True", "False"], "correct_answer": "True", "rubric": "Indexes speed up lookups at the cost of write overhead."},
+                {"type": "mcq", "prompt": "Which PostgreSQL constraint guarantees every row in a column has a distinct non-null identifier?", "options": ["PRIMARY KEY", "CHECK", "DEFAULT", "INDEX"], "correct_answer": "PRIMARY KEY", "rubric": "PRIMARY KEY enforces UNIQUE and NOT NULL."},
+                {"type": "mcq", "prompt": "Which PostgreSQL type stores indexed binary JSON documents efficiently?", "options": ["JSONB", "TEXTJSON", "BLOB", "CHAR"], "correct_answer": "JSONB", "rubric": "JSONB supports indexing and faster querying."},
+            ],
+            "SQL": [
+                {"type": "mcq", "prompt": "Which SQL clause filters grouped aggregate results after GROUP BY?", "options": ["HAVING", "WHERE", "ORDER BY", "DISTINCT"], "correct_answer": "HAVING", "rubric": "WHERE filters rows; HAVING filters groups."},
+                {"type": "true_false", "prompt": "True or False: An INNER JOIN returns only rows that have matching values in both tables.", "options": ["True", "False"], "correct_answer": "True", "rubric": "Use LEFT JOIN to keep unmatched left rows."},
+                {"type": "mcq", "prompt": "Which SQL keyword removes duplicate rows from a SELECT result set?", "options": ["DISTINCT", "UNIQUE", "FILTER", "GROUP"], "correct_answer": "DISTINCT", "rubric": "SELECT DISTINCT deduplicates result rows."},
+            ],
+            "Docker": [
+                {"type": "mcq", "prompt": "What is the primary benefit of a multi-stage Dockerfile build?", "options": ["Allows running two databases", "Produces a smaller, safer final image", "Bypasses unit tests", "Replaces Git"], "correct_answer": "Produces a smaller, safer final image", "rubric": "Separating build dependencies from runtime image reduces size."},
+                {"type": "true_false", "prompt": "True or False: A Docker container shares the host OS kernel rather than booting a full guest OS.", "options": ["True", "False"], "correct_answer": "True", "rubric": "Containers use OS-level virtualization."},
+                {"type": "mcq", "prompt": "Which file excludes build artifacts or secrets from being sent to the Docker build context?", "options": [".dockerignore", ".gitignore", "Dockerfile.skip", "docker.exclude"], "correct_answer": ".dockerignore", "rubric": ".dockerignore keeps the build context small and safe."},
+            ],
+            "Git": [
+                {"type": "mcq", "prompt": "Which Git command creates a new branch and switches to it immediately?", "options": ["git checkout -b name", "git init name", "git branch --delete name", "git push name"], "correct_answer": "git checkout -b name", "rubric": "git switch -c name also works."},
+                {"type": "true_false", "prompt": "True or False: git commit saves your staged changes only to your local repository, not the remote.", "options": ["True", "False"], "correct_answer": "True", "rubric": "Use git push to send commits to a remote."},
+                {"type": "mcq", "prompt": "Which Git command shows the commit history of the current branch?", "options": ["git log", "git stage", "git clone", "git tag"], "correct_answer": "git log", "rubric": "git log lists commit history."},
+            ],
+            "Testing": [
+                {"type": "short_answer", "prompt": "Briefly explain why unit tests should avoid making real calls to external paid APIs.", "options": [], "correct_answer": "", "rubric": "Answer should mention reliability/determinism, speed, cost, or isolation using mocks."},
+                {"type": "true_false", "prompt": "True or False: Mocking external dependencies makes unit tests faster and more deterministic.", "options": ["True", "False"], "correct_answer": "True", "rubric": "Mocks isolate the unit under test."},
+                {"type": "mcq", "prompt": "In pytest, what naming prefix is discovered automatically for test functions?", "options": ["test_", "check_", "run_", "spec_"], "correct_answer": "test_", "rubric": "pytest discovers test_*.py and def test_*."},
+            ],
+            "AWS": [
+                {"type": "mcq", "prompt": "Which AWS service is best suited for private object storage such as uploaded resumes?", "options": ["Amazon S3", "AWS Lambda", "Amazon Route 53", "Amazon SQS"], "correct_answer": "Amazon S3", "rubric": "S3 stores objects with encryption and presigned URLs."},
+                {"type": "true_false", "prompt": "True or False: IAM least privilege means granting only the exact permissions a service needs.", "options": ["True", "False"], "correct_answer": "True", "rubric": "Least privilege minimizes blast radius."},
+                {"type": "mcq", "prompt": "Which AWS service is a serverless NoSQL key-value/document database?", "options": ["Amazon DynamoDB", "Amazon EBS", "Amazon CloudFront", "Amazon VPC"], "correct_answer": "Amazon DynamoDB", "rubric": "DynamoDB supports single-table PK/SK + GSI access patterns."},
+            ],
+            "JavaScript": [
+                {"type": "mcq", "prompt": "Which JavaScript keyword declares a block-scoped variable that cannot be reassigned?", "options": ["const", "var", "let", "static"], "correct_answer": "const", "rubric": "const prevents reassignment of the binding."},
+                {"type": "true_false", "prompt": "True or False: === in JavaScript checks both value and type equality.", "options": ["True", "False"], "correct_answer": "True", "rubric": "Strict equality avoids implicit coercion."},
+                {"type": "mcq", "prompt": "Which method transforms each item in an array and returns a new array of the same length?", "options": ["map()", "forEach()", "filter()", "push()"], "correct_answer": "map()", "rubric": "map() returns a transformed array."},
+            ],
+            "React": [
+                {"type": "mcq", "prompt": "Which React hook manages local state inside a functional component?", "options": ["useState", "useRoute", "useStyle", "useClass"], "correct_answer": "useState", "rubric": "useState returns [state, setState]."},
+                {"type": "true_false", "prompt": "True or False: Each item rendered inside a React list should have a stable unique key prop.", "options": ["True", "False"], "correct_answer": "True", "rubric": "Keys help React reconcile list updates accurately."},
+                {"type": "mcq", "prompt": "Which React hook runs side effects such as fetching data after render?", "options": ["useEffect", "useMemo", "useRef", "useId"], "correct_answer": "useEffect", "rubric": "useEffect synchronizes with external systems."},
+            ],
+            "CI/CD": [
+                {"type": "true_false", "prompt": "True or False: Continuous Integration runs automated tests on every pull request or push.", "options": ["True", "False"], "correct_answer": "True", "rubric": "CI catches regressions early."},
+                {"type": "mcq", "prompt": "Where are GitHub Actions workflow YAML files stored in a repository?", "options": [".github/workflows/", "ci/actions/", ".git/hooks/", "workflows/"], "correct_answer": ".github/workflows/", "rubric": "GitHub Actions reads YAML files from .github/workflows/."},
+                {"type": "mcq", "prompt": "What is the main purpose of an automated deployment pipeline?", "options": ["Repeatable, low-error releases", "Eliminating code reviews", "Skipping backups", "Hiding logs"], "correct_answer": "Repeatable, low-error releases", "rubric": "Pipelines standardize build, test, and deploy steps."},
+            ],
+        }
+
+        target = [normalize_skill(s) for s in (skills or ["Python", "REST APIs", "PostgreSQL"]) if s.strip()]
+        seen: set = set()
+        unique_skills = [s for s in target if not (s.lower() in seen or seen.add(s.lower()))]
+        if not unique_skills:
+            unique_skills = ["Python", "REST APIs"]
+
+        per_skill_limit = max(2, min(3, count // len(unique_skills))) if count >= len(unique_skills) * 2 else 3
+        questions: List[Dict[str, Any]] = []
+        q_idx = 1
+        for skill in unique_skills:
+            if len(questions) >= count:
+                break
+            bank = per_skill_bank.get(skill)
+            if bank:
+                for q in bank[:per_skill_limit]:
+                    if len(questions) >= count:
+                        break
+                    questions.append({"id": f"q{q_idx}", "skill": skill, **q})
+                    q_idx += 1
+            else:
+                questions.append(
+                    {
+                        "id": f"q{q_idx}",
+                        "skill": skill,
+                        "type": "short_answer",
+                        "prompt": f"Explain a real-world use case for {skill} and one key trade-off or best practice.",
+                        "options": [],
+                        "correct_answer": "",
+                        "rubric": f"Clear explanation mentioning practical usage and trade-offs of {skill}.",
+                    }
+                )
+                q_idx += 1
+        return questions[:count]
 
     def grade_short_answer(self, question: str, rubric: str, answer: str, user_id: str) -> Dict[str, Any]:
         self._record(user_id, "GradeShortAnswer")
@@ -361,15 +408,81 @@ class BedrockConverseAI(AIAdapter):
         )
         return raw.get("projects", [])[:count]
 
+    def _validate_quiz_questions(self, raw_questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Validate LLM-generated questions; drop invalid MCQs / true_false items."""
+        valid: List[Dict[str, Any]] = []
+        for idx, q in enumerate(raw_questions):
+            if not isinstance(q, dict):
+                continue
+            qtype = q.get("type", "")
+            prompt = (q.get("prompt") or "").strip()
+            skill = normalize_skill(q.get("skill") or "")
+            options = q.get("options") or []
+            correct = (q.get("correct_answer") or "").strip()
+            if not prompt or not skill:
+                continue
+            if qtype == "mcq":
+                if not isinstance(options, list) or not (3 <= len(options) <= 4):
+                    continue
+                if correct not in options:
+                    continue
+            elif qtype == "true_false":
+                if options != ["True", "False"]:
+                    continue
+                if correct not in ("True", "False"):
+                    continue
+            elif qtype == "short_answer":
+                pass
+            else:
+                continue
+            valid.append(
+                {
+                    "id": q.get("id") or f"q{idx + 1}",
+                    "skill": skill,
+                    "type": qtype,
+                    "prompt": prompt,
+                    "options": options if qtype != "short_answer" else [],
+                    "correct_answer": correct if qtype != "short_answer" else "",
+                    "rubric": q.get("rubric") or "",
+                }
+            )
+        return valid
+
     def generate_quiz(self, skills: List[str], count: int, user_id: str) -> List[Dict[str, Any]]:
         raw = self._converse_json(
             user_id,
             "GenerateQuiz",
-            "Return ONLY valid JSON: {questions:[{id, skill, type:'mcq'|'true_false'|'short_answer', prompt, options:[], correct_answer, rubric}]}.",
+            "Return ONLY valid JSON: {questions:[{id, skill, type:'mcq'|'true_false'|'short_answer', prompt, options:[], correct_answer, rubric}]}. Each question's skill MUST match what the question tests. MCQ needs 3-4 options with correct_answer exact match. true_false options must be ['True','False'].",
             f"Create {count} assessment questions covering: {skills}.",
             f"{count}:{','.join(skills)}",
         )
-        return raw.get("questions", [])[:count]
+        valid = self._validate_quiz_questions(raw.get("questions", [])[:count])
+        settings = get_settings()
+        if settings.quiz_cross_check and valid:
+            check_items = [
+                {"id": q["id"], "type": q["type"], "prompt": q["prompt"], "options": q["options"]}
+                for q in valid
+                if q["type"] in ("mcq", "true_false")
+            ]
+            if check_items:
+                try:
+                    checked = self._converse_json(
+                        user_id,
+                        "CrossCheckQuiz",
+                        "Answer each question accurately. Return ONLY valid JSON: {answers:{question_id: exact_answer_string}}.",
+                        f"Questions:\n{json.dumps(check_items)}",
+                        json.dumps(check_items, sort_keys=True),
+                    )
+                    ans_map = checked.get("answers", {}) if isinstance(checked, dict) else {}
+                    valid = [
+                        q
+                        for q in valid
+                        if q["type"] == "short_answer"
+                        or str(ans_map.get(q["id"], q["correct_answer"])).strip().lower() == q["correct_answer"].strip().lower()
+                    ]
+                except Exception:
+                    pass
+        return valid[:count]
 
     def grade_short_answer(self, question: str, rubric: str, answer: str, user_id: str) -> Dict[str, Any]:
         return self._converse_json(

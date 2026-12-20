@@ -143,7 +143,7 @@ class GitHubAnalyzeRequest(BaseModel):
 class AssessmentGenerateRequest(BaseModel):
     analysis_id: Optional[str] = None
     skills: List[str] = Field(default_factory=list, max_length=10)
-    question_count: int = Field(default=5, ge=3, le=10)
+    question_count: int = Field(default=6, ge=2, le=20)
 
 
 class AssessmentAnswer(BaseModel):

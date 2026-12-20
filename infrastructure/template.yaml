@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: SkillGraph — Serverless FastAPI + S3 + DynamoDB + Bedrock + Cognito (AWS Track)
+Description: SkillGraph — Serverless FastAPI + S3 + DynamoDB + Bedrock + CloudFront + KMS (AWS Track)
 
 Parameters:
   BedrockModelId:
@@ -9,10 +9,11 @@ Parameters:
   AppSecretKey:
     Type: String
     NoEcho: true
-    Description: Secret key for JWT signing (override via Secrets Manager/SSM in prod)
+    Description: Strong secret key for JWT signing and credential HMAC fallback
   AllowedOrigin:
     Type: String
-    Default: '*'
+    Default: https://localhost:5173
+    Description: Allowed CORS origin (set to CloudFront URL after first deploy if calling cross-origin)
 
 Resources:
   ResumeBucket:
@@ -27,6 +28,28 @@ Resources:
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
+
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  CloudFrontOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-oac'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
 
   SkillGraphTable:
     Type: AWS::DynamoDB::Table
@@ -56,6 +79,22 @@ Resources:
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
+
+  CredentialSigningKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: Asymmetric signing key for SkillGraph tamper-evident credentials
+      KeyUsage: SIGN_VERIFY
+      KeySpec: RSA_2048
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnableRootAccount
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'
+            Action: kms:*
+            Resource: '*'
 
   UserPool:
     Type: AWS::Cognito::UserPool
@@ -90,10 +129,12 @@ Resources:
       MemorySize: 512
       Environment:
         Variables:
+          APP_ENV: production
           STORAGE_MODE: aws
           DB_MODE: aws
           AI_MODE: aws
           AUTH_MODE: local
+          QUIZ_CROSS_CHECK: 'true'
           APP_SECRET_KEY: !Ref AppSecretKey
           CORS_ORIGINS: !Ref AllowedOrigin
           S3_BUCKET_NAME: !Ref ResumeBucket
@@ -102,6 +143,7 @@ Resources:
           CLOUDWATCH_LOG_GROUP: !Sub '/aws/lambda/${AWS::StackName}-api'
           COGNITO_USER_POOL_ID: !Ref UserPool
           COGNITO_CLIENT_ID: !Ref UserPoolClient
+          KMS_KEY_ID: !Ref CredentialSigningKey
       Policies:
         - S3CrudPolicy:
             BucketName: !Ref ResumeBucket
@@ -112,6 +154,12 @@ Resources:
               Action:
                 - bedrock:InvokeModel
               Resource: !Sub 'arn:aws:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}'
+            - Effect: Allow
+              Action:
+                - kms:Sign
+                - kms:GetPublicKey
+                - kms:Verify
+              Resource: !GetAtt CredentialSigningKey.Arn
       Events:
         HttpApi:
           Type: HttpApi
@@ -119,7 +167,72 @@ Resources:
             Path: /{proxy+}
             Method: ANY
 
+  CloudFrontDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        Origins:
+          - Id: FrontendS3Origin
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            OriginAccessControlId: !Ref CloudFrontOAC
+            S3OriginConfig: {}
+          - Id: ApiGatewayOrigin
+            DomainName: !Sub '${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: FrontendS3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: ApiGatewayOrigin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+          - PathPattern: /health
+            TargetOriginId: ApiGatewayOrigin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontOAC
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${FrontendBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistribution}'
+
 Outputs:
+  FrontendUrl:
+    Description: Public CloudFront URL serving frontend + same-origin /api/*
+    Value: !Sub 'https://${CloudFrontDistribution.DomainName}'
+  FrontendBucketName:
+    Value: !Ref FrontendBucket
+  CloudFrontDistributionId:
+    Value: !Ref CloudFrontDistribution
   ApiUrl:
     Description: HTTP API Gateway endpoint
     Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com'

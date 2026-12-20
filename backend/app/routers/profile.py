@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.core.security import get_current_user
 from app.schemas import ProfileUpdateRequest
 from app.services.db import get_db
-from app.services.sample_data import SAMPLE_CANDIDATE_RESUME, SAMPLE_JOB
+from app.services.sample_data import SAMPLE_CANDIDATE_RESUME, SAMPLE_EXTRA_JOBS, SAMPLE_JOB
 from app.services.storage import get_storage
 from app.services.skills import normalize_skill
 
@@ -107,9 +107,29 @@ def load_sample_data(current_user: dict = Depends(get_current_user)):
     }
     db.put_item(job_item, user_id=uid)
 
+    extra_job_ids = []
+    for extra in SAMPLE_EXTRA_JOBS:
+        eid = "sample-" + uuid.uuid4().hex[:8]
+        db.put_item(
+            {
+                "PK": f"USER#{uid}",
+                "SK": f"JOB#{eid}",
+                "id": eid,
+                "title": extra["title"],
+                "company": extra["company"],
+                "description": extra["description"],
+                "requirements": extra["requirements"],
+                "is_sample": True,
+                "created_at": now,
+            },
+            user_id=uid,
+        )
+        extra_job_ids.append(eid)
+
     return {
         "message": "Sample data loaded (clearly labeled as sample).",
         "resume_id": resume_id,
         "job_id": job_id,
+        "extra_job_ids": extra_job_ids,
         "is_sample": True,
     }

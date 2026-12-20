@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime, timezone
 import uuid
 from fastapi import APIRouter, Depends, HTTPException
@@ -54,14 +55,19 @@ def submit_assessment(payload: AssessmentSubmitRequest, current_user: dict = Dep
     results = []
     earned = 0.0
     questions = item.get("questions", [])
-    verified_skills = []
+    per_skill_stats: dict = defaultdict(lambda: {"questions": 0, "correct": 0, "earned": 0.0})
     now = datetime.now(timezone.utc).isoformat()
 
     for q in questions:
         qid = q["id"]
+        skill_norm = normalize_skill(q.get("skill", "")) or "General"
         user_ans = (answer_map.get(qid) or "").strip()
         qtype = q.get("type", "mcq")
-        if qtype in ("mcq", "true_false"):
+        if not user_ans:
+            score = 0.0
+            passed = False
+            explanation = "Question was not answered (0 points)."
+        elif qtype in ("mcq", "true_false"):
             correct = (q.get("correct_answer") or "").strip().lower()
             passed = user_ans.lower() == correct
             score = 1.0 if passed else 0.0
@@ -73,27 +79,15 @@ def submit_assessment(payload: AssessmentSubmitRequest, current_user: dict = Dep
             explanation = graded.get("explanation", "")
 
         earned += score
+        per_skill_stats[skill_norm]["questions"] += 1
+        per_skill_stats[skill_norm]["earned"] += score
         if passed:
-            norm = normalize_skill(q.get("skill", ""))
-            if norm:
-                verified_skills.append(norm)
-                sk = f"USERSKILL#{norm.lower()}"
-                existing = db.get_item(f"USER#{uid}", sk, user_id=uid) or {
-                    "PK": f"USER#{uid}",
-                    "SK": sk,
-                    "name": norm,
-                    "category": get_skill_category(norm),
-                }
-                existing["evidence_status"] = "verified"
-                existing["proficiency"] = max(float(existing.get("proficiency", 3.0)), 3.2)
-                existing["evidence_source"] = f"assessment:{payload.assessment_id}"
-                existing["updated_at"] = now
-                db.put_item(existing, user_id=uid)
+            per_skill_stats[skill_norm]["correct"] += 1
 
         results.append(
             {
                 "question_id": qid,
-                "skill": q.get("skill"),
+                "skill": skill_norm,
                 "prompt": q.get("prompt"),
                 "user_answer": user_ans,
                 "score": round(score * 100),
@@ -102,11 +96,61 @@ def submit_assessment(payload: AssessmentSubmitRequest, current_user: dict = Dep
             }
         )
 
+    skill_summary = []
+    verified_skills = []
+    for skill_norm, st in sorted(per_skill_stats.items()):
+        q_count = st["questions"]
+        correct_count = st["correct"]
+        pct = round((st["earned"] / q_count) * 100.0, 1) if q_count > 0 else 0.0
+        # Verification rule: requires >= 2 questions for that skill AND >= 70% score
+        is_verified = q_count >= 2 and pct >= 70.0
+        skill_summary.append(
+            {
+                "skill": skill_norm,
+                "questions": q_count,
+                "correct": correct_count,
+                "pct": pct,
+                "verified": is_verified,
+            }
+        )
+
+        sk = f"USERSKILL#{skill_norm.lower()}"
+        existing = db.get_item(f"USER#{uid}", sk, user_id=uid)
+        existing_status = existing.get("evidence_status") if existing else None
+
+        if is_verified:
+            verified_skills.append(skill_norm)
+            rec = existing or {
+                "PK": f"USER#{uid}",
+                "SK": sk,
+                "name": skill_norm,
+                "category": get_skill_category(skill_norm),
+            }
+            rec["evidence_status"] = "verified"
+            rec["proficiency"] = max(float(rec.get("proficiency", 3.0)), 3.2)
+            rec["evidence_source"] = f"assessment:{payload.assessment_id}"
+            rec["updated_at"] = now
+            db.put_item(rec, user_id=uid)
+        elif q_count == 1 and correct_count == 1 and existing_status != "verified":
+            # Single passed question can reach at most demonstrated-equivalent credit
+            rec = existing or {
+                "PK": f"USER#{uid}",
+                "SK": sk,
+                "name": skill_norm,
+                "category": get_skill_category(skill_norm),
+            }
+            rec["evidence_status"] = "demonstrated"
+            rec["proficiency"] = max(float(rec.get("proficiency", 2.0)), 2.5)
+            rec["evidence_source"] = f"assessment:{payload.assessment_id}:partial"
+            rec["updated_at"] = now
+            db.put_item(rec, user_id=uid)
+
     total_pct = round((earned / len(questions)) * 100.0, 1) if questions else 0.0
     item["status"] = "completed"
     item["score_pct"] = total_pct
     item["passed"] = total_pct >= 70.0
     item["results"] = results
+    item["skill_summary"] = skill_summary
     item["verified_skills"] = sorted(set(verified_skills))
     item["limitations"] = "Short knowledge assessment only. Does not execute code or evaluate production architecture under load."
     item["completed_at"] = now

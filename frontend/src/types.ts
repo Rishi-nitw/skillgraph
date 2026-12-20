@@ -38,3 +38,21 @@ export interface GapSkill {
   reason: string;
   source_type: string;
 }
+
+export interface SkillRoiRow {
+  skill: string;
+  importance: string;
+  status: string;
+  delta_verified: number;
+  delta_demonstrated: number;
+  est_hours: number;
+  points_per_hour: number;
+  rank: number;
+}
+
+export interface SkillRoiResponse {
+  analysis_id: string;
+  current_score: number;
+  max_possible_if_all_verified: number;
+  roi: SkillRoiRow[];
+}

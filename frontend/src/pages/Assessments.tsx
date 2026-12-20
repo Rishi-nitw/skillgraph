@@ -30,7 +30,7 @@ export const Assessments: React.FC = () => {
       const analyses = await apiFetch<any[]>('/api/analysis');
       const q = await apiFetch('/api/assessments/generate', {
         method: 'POST',
-        body: JSON.stringify({ analysis_id: analyses[0]?.id, question_count: 5 }),
+        body: JSON.stringify({ analysis_id: analyses[0]?.id, question_count: 6 }),
       });
       setQuiz(q);
     } catch (err: any) {
@@ -123,6 +123,25 @@ export const Assessments: React.FC = () => {
             <h2 className="text-lg font-bold text-slate-900">Quiz Score: {result.score_pct}%</h2>
             <Badge tone={result.passed ? 'green' : 'amber'}>{result.passed ? 'Passed' : 'Needs Review'}</Badge>
           </div>
+          {(result.skill_summary || []).length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase text-slate-500">Per-Skill Verification Summary</p>
+              <div className="grid sm:grid-cols-2 gap-2">
+                {result.skill_summary.map((s: any) => (
+                  <div key={s.skill} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-slate-900">{s.skill}</p>
+                      <p className="text-slate-600">
+                        {s.correct}/{s.questions} correct ({s.pct}%)
+                        {!s.verified && s.questions < 2 && ' · Needs 2+ questions to verify'}
+                      </p>
+                    </div>
+                    <Badge tone={s.verified ? 'green' : 'amber'}>{s.verified ? 'Verified' : 'Not Verified'}</Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="space-y-2">
             {(result.results || []).map((r: any) => (
               <div key={r.question_id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm">

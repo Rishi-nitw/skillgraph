@@ -126,3 +126,58 @@ def compute_gap_analysis(
         "counts": counts,
         "skills": results,
     }
+
+
+def estimate_study_hours(gap: float, importance: str = "must_have") -> int:
+    """Shared deterministic study-hour estimate used by both Skill ROI and Roadmap."""
+    return max(2, int(round(max(float(gap), 1.0) * (4.0 if importance == "must_have" else 2.5))))
+
+
+def compute_skill_roi(
+    analysis_skills: List[Dict[str, Any]],
+    total_weighted_possible: float | None = None,
+) -> List[Dict[str, Any]]:
+    """
+    Simulate readiness points gained per skill if upgraded to verified (1.0) or demonstrated (0.8).
+    Returns rows sorted by points_per_hour descending.
+    """
+    if not analysis_skills:
+        return []
+    total_possible = total_weighted_possible
+    if total_possible is None or total_possible <= 0:
+        total_possible = sum(float(s.get("importance_weight", 1.0)) for s in analysis_skills)
+    if total_possible <= 0:
+        return []
+
+    rows: List[Dict[str, Any]] = []
+    for s in analysis_skills:
+        imp_weight = float(s.get("importance_weight", 1.0))
+        old_contrib = float(s.get("weighted_contribution", 0.0))
+        importance = s.get("importance", "must_have")
+        gap = float(s.get("gap", 0.0))
+
+        # Reaching required proficiency at verified (1.0) vs demonstrated (0.8)
+        new_verified = imp_weight * 1.0 * 1.0
+        new_demo = imp_weight * 1.0 * float(SCORING_METHODOLOGY["evidence_multipliers"]["demonstrated"])
+
+        delta_verified = max(0.0, ((new_verified - old_contrib) / total_possible) * 100.0)
+        delta_demonstrated = max(0.0, ((new_demo - old_contrib) / total_possible) * 100.0)
+        est_hours = estimate_study_hours(gap, importance)
+        points_per_hour = delta_verified / est_hours if est_hours > 0 else 0.0
+
+        rows.append(
+            {
+                "skill": s.get("skill"),
+                "importance": importance,
+                "status": s.get("status", "missing"),
+                "delta_verified": round(delta_verified, 2),
+                "delta_demonstrated": round(delta_demonstrated, 2),
+                "est_hours": est_hours,
+                "points_per_hour": round(points_per_hour, 2),
+            }
+        )
+
+    rows.sort(key=lambda r: (-r["points_per_hour"], -r["delta_verified"], r["skill"] or ""))
+    for idx, row in enumerate(rows, start=1):
+        row["rank"] = idx
+    return rows
